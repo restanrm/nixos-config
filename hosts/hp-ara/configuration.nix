@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -70,6 +71,7 @@
     wget
     curl
     git
+    inputs.nixpkgs-codex.legacyPackages.${stdenv.hostPlatform.system}.codex
   ];
 
   programs.zsh.enable = true;
