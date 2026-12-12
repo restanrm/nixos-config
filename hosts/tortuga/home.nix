@@ -1,5 +1,8 @@
 {pkgs, ...}: {
-  imports = [../../modules/home/alacritty.nix];
+  imports = [
+    ../../modules/home/ai.nix
+    ../../modules/home/alacritty.nix
+  ];
 
   programs.zsh.oh-my-zsh.theme = "gallifrey";
 
