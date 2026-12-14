@@ -88,81 +88,117 @@ in {
         kubectl exec -it ''${pod} -- $@
       }
 
-      # Git worktree management
+      # Jujutsu workspace management
+      _work_main_root() {
+        local roots root
+        roots=$(jj workspace list -T 'root ++ "\n"') || return
+        for root in "''${(@f)roots}"; do
+          # Linked workspaces have a .jj/repo pointer, not a directory.
+          if [[ -d "$root/.jj/repo" ]]; then
+            print -r -- "$root"
+            return
+          fi
+        done
+        print -ru2 -- 'Espace de travail principal introuvable.'
+        return 1
+      }
+
       work() {
-        local worktrees_dir=~/.wt
-        local depth=1
-        local args=$@
+        emulate -L zsh
+        local base="$HOME/.wt" name="''${1-}" main remotes line remote_path namespace repo dir bookmarks
+        local -a choices
+        base="''${base:A}"
 
-        # select the worktree
-        local dir=$(fd . ''${worktrees_dir} --type d --max-depth ''${depth} --min-depth ''${depth} | xargs -I {} basename {} | fzf --query "''${args}" --print-query | tail -n 1)
-
-        # return if $dir points nowhere
-        if [ -z $dir ]; then
+        if (( $# == 0 )); then
+          for dir in "$base"/*/*/*(/DN); do
+            if [[ "''${dir:A}" == "$dir" && -f "$dir/.jj/repo" ]]; then
+              choices+=("''${dir#"$base/"}")
+            fi
+          done
+          if (( ! $#choices )); then
+            print -ru2 -- "Aucun espace de travail Jujutsu dans $base."
+            return 1
+          fi
+          dir=$(print -rl -- "''${choices[@]}" | fzf --no-multi --select-1 --exit-0) || return
+          (( ''${choices[(Ie)$dir]} )) || return 1
+          builtin cd -- "$base/$dir"
           return
         fi
 
-        if [ -d ''${worktrees_dir}/$dir ]; then
-          # if worktree already exist, cd into it
-          cd ''${worktrees_dir}/$dir
-          swaymsg rename workspace to "''${dir}"
-        else
-          # exit if we are not in a git repository
-          git status 2>/dev/null 1>/dev/null
-          if [ $? -ne 0 ]; then
-            echo "Creating a worktree should be done in the original git directory"
-            return
-          fi
-
-          local git_user=$(git remote -v | grep origin|awk -F':' '{print $2}' | awk '{print $1}' | awk -F'/' '{print $1}'| tail -n 1)
-          local repo_name=$(git remote -v | grep origin|awk -F':' '{print $2}' | awk '{print $1}' | awk -F'/' '{print $2}'| xargs -I {} basename {} .git |tail -n 1)
-
-          # select the main branch of the repository to tie the branch to
-          local main_branch=$(git symbolic-ref refs/remotes/origin/HEAD | sed 's@^refs/remotes/origin/@@')
-
-          git fetch -p
-          git worktree add ''${worktrees_dir}/''${git_user}-''${repo_name}-''${dir} -b $dir origin/$dir
-          if [ $? -ne 0 ]; then
-            git worktree add ''${worktrees_dir}/''${git_user}-''${repo_name}-''${dir} -b $dir origin/''${main_branch} --no-track
-            if [ $? -ne 0 ]; then
-              git worktree add ''${worktrees_dir}/''${git_user}-''${repo_name}-''${dir} $dir
-            fi
-          fi
-          cd ''${worktrees_dir}/''${git_user}-''${repo_name}-''${dir}
-          swaymsg rename workspace to "''${git_user}-''${repo_name}-''${dir}"
+        if (( $# != 1 )) || [[ -z "$name" || "$name" == */* || "$name" == -* ]] ||
+            ! git check-ref-format "refs/heads/$name"; then
+          print -ru2 -- 'Usage : work [nom-valide-sans-slash]'
+          return 2
         fi
+        main=$(_work_main_root) || return
+        namespace="$USERNAME"
+        repo="''${main:t}"
+        remotes=$(jj git remote list) || return
+        for line in "''${(@f)remotes}"; do
+          [[ "$line" == 'origin '* ]] || continue
+          line="''${line#origin }"
+          case "$line" in
+            (file://*) ;;
+            (*://*/*) remote_path="''${line#*://}"; remote_path="''${remote_path#*/}" ;;
+            (*:*) [[ "''${line%%:*}" == */* ]] || remote_path="''${line#*:}" ;;
+          esac
+          break
+        done
+        remote_path="''${remote_path%/}"
+        if [[ "$remote_path" == */* ]]; then
+          repo="''${remote_path:t}"
+          repo="''${repo%.git}"
+          namespace="''${remote_path:h:t}"
+        fi
+        if [[ -z "$namespace" || -z "$repo" || "$namespace" == (.|..) || "$repo" == (.|..) ||
+              "$namespace/$repo" == *$'\n'* ]]; then
+          print -ru2 -- 'Impossible de déterminer le propriétaire ou le nom du dépôt.'
+          return 1
+        fi
+        dir="$base/$namespace/$repo/$name"
+        if [[ -e "$dir" || "''${dir:A}" != "$dir" ]]; then
+          print -ru2 -- "Destination déjà utilisée ou non sûre : $dir"
+          return 1
+        fi
+        bookmarks=$(jj bookmark list --ignore-working-copy -T 'if(!remote, name ++ "\n")') || return
+        if grep -Fxq -- "$name" <<< "$bookmarks"; then
+          print -ru2 -- "Le bookmark $name existe déjà."
+          return 1
+        fi
+
+        mkdir -p -- "''${dir:h}" || return
+        jj workspace add -m "$name" -- "$dir" || return
+        # Target the new workspace so @ is its working-copy commit.
+        if ! jj -R "$dir" bookmark create -- "$name"; then
+          print -ru2 -- "Espace créé dans $dir, mais le bookmark n’a pas été créé."
+          return 1
+        fi
+        builtin cd -- "$dir"
       }
 
       endwork() {
-        local worktrees_dir=~/.wt
-        local depth=1
-        local args=$@
-
-        # exit if we are not in a git repository
-        git status 2>/dev/null 1>/dev/null
-        if [ $? -ne 0 ]; then
-          echo "Removing a worktree should be done in a git directory"
-          return
+        emulate -L zsh
+        local base="$HOME/.wt" root name registered main confirm
+        if (( $# )); then
+          print -ru2 -- 'Usage : endwork'
+          return 2
         fi
-
-        if [ -z "''${args}" ]; then args="$(git rev-parse --abbrev-ref HEAD)"; fi
-        local dir=$(fd . ''${worktrees_dir} --type d --max-depth ''${depth} --min-depth ''${depth} | xargs -I {} basename {} | fzf --print-query --query "$args" --exit-0 | tail -n 1)
-
-        # return if $dir points nowhere
-        if [ -z $dir ]; then
-          return
+        root=$(jj workspace root) || return
+        root="''${root:A}"
+        base="''${base:A}"
+        if [[ "''${root:h:h:h}" != "$base" || ! -f "$root/.jj/repo" ]]; then
+          print -ru2 -- "Cet espace de travail n’est pas géré dans $base."
+          return 1
         fi
+        name="''${root:t}"
+        registered=$(jj workspace root --name="$name") || return
+        [[ "''${registered:A}" == "$root" ]] || return 1
+        main=$(_work_main_root) || return
 
-        local git_user=$(git remote -v | grep origin|awk -F':' '{print $2}' | awk '{print $1}' | awk -F'/' '{print $1}'| tail -n 1)
-        local repo_name=$(git remote -v | grep origin|awk -F':' '{print $2}' | awk '{print $1}' | awk -F'/' '{print $2}'| xargs -I {} basename {} .git |tail -n 1)
-
-        if [ -d ''${worktrees_dir}/$dir ]; then
-          pushd $(git worktree list | head -n 1| awk '{print $1}')
-          git pull
-          git worktree remove $dir --force
-          git branch -D ''${dir##''${git_user}-''${repo_name}-}
-          git remote update origin --prune
-        fi
+        read -r "confirm?Supprimer $root et ses fichiers ignorés ? [o/N] " || return
+        [[ "$confirm" == [oO] ]] || return 1
+        jj -R "$main" workspace remove -- "$name" || return
+        builtin cd -- "$main"
       }
 
       # Simple utilities

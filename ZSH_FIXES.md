@@ -110,8 +110,8 @@ zreload     # Reload zsh
 rebuild     # Rebuild + reload
 archive     # Archive files
 kex         # Kubernetes exec
-work        # Git worktree
-endwork     # End git worktree
+work        # Select a Jujutsu workspace (work <name> creates one)
+endwork     # Remove the current Jujutsu workspace after confirmation
 # ... and all other functions
 ```
 

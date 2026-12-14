@@ -16,6 +16,19 @@ All components from your chezmoi dotfiles have been ported to NixOS:
 - ✅ **Completion System**: Oh My Zsh initializes completions once; on hp-ara, system-wide compinit is disabled to avoid rebuilding the cache
 - ✅ **Plugins**: FZF, kubectl completion, zoxide integration
 
+## Jujutsu Workspaces
+
+- `work <name>` creates a Jujutsu workspace from the current repository, using the same parent revisions as the current
+  workspace. It uses `<name>` for the workspace, its change description, and its bookmark, then enters the new directory.
+  Use a Git-compatible bookmark name without slashes or a leading dash.
+- `work` opens `fzf` to select an existing workspace. It also works from outside a Jujutsu repository.
+- `endwork` removes only the workspace you are in, after confirmation, and returns you to the main workspace. It keeps
+  the bookmark. Ignored files in the removed workspace are deleted from disk and are not saved by Jujutsu.
+
+Workspaces live at `~/.wt/<username>/<repo_name>/<worktree_name>`. For an SSH or HTTPS `origin`, the owner and repository
+name come from the remote URL. Without a network `origin`, they come from the local login and main workspace directory.
+These commands do not migrate or remove old Git worktrees. Run `zsh scripts/check-jj-workspaces.zsh` to check the workflow.
+
 ## New File Structure
 
 ```
