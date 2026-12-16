@@ -6,7 +6,7 @@ let
   workHome = work.home-manager.users.nrm;
   personalHome = family.home-manager.users.nrm;
   names = hm: map lib.getName hm.home.packages;
-  workOnly = ["pinniped" "azure-cli"];
+  workOnly = ["pinniped" "azure-cli" "openbao" "opentofu"];
   systemPackages = map lib.getName family.environment.systemPackages;
   chromiumWidevine = flake.nixosConfigurations.tortuga.pkgs.chromium.override {enableWideVine = true;};
   personalTools = ["age" "alacritty" "bat" "jq" "kubectl" "mcli" "pdftk" "pi-coding-agent" "sops" "stern" "uv" "vault" "viddy" "wget" "zellij"];
